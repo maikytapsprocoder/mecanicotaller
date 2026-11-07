@@ -1074,7 +1074,7 @@
                         </select>
                     </div>
                     <div class="text-sm bg-gray-50 p-3 rounded-lg mb-3 border border-gray-100 flex-grow">
-                        ${(eq.km || eq.kmService) ? `<p class="mb-1 flex flex-wrap gap-x-4"><span><span class="text-gray-500 font-medium">Kilometraje:</span> ${escapeHTML(eq.km || '-')}</span><span><span class="text-gray-500 font-medium">Km para próximo service:</span> ${escapeHTML(eq.kmService || '-')}</span></p>` : ''}
+                        ${(eq.km || eq.kmService) ? `<p class="mb-1 flex flex-wrap gap-x-4"><span><span class="text-gray-500 font-medium">Kilometraje:</span> ${escapeHTML(eq.km || '-')}</span><span><span class="text-gray-500 font-medium">Proximo Service:</span> ${escapeHTML(eq.kmService || '-')}</span></p>` : ''}
                         <p class="mb-1"><span class="text-gray-500 font-medium">Falla:</span> ${escapeHTML(eq.fault)}</p>
                         ${eq.part ? `<p class="mb-1"><span class="text-gray-500 font-medium">Repuesto:</span> ${escapeHTML(eq.part)}</p>` : ''}
                         <p class="mb-1"><span class="text-gray-500 font-medium">Entregas:</span> <span class="font-bold text-gray-800">$${Number(eq.cost || 0).toFixed(2)}</span></p>

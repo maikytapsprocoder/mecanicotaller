@@ -166,6 +166,9 @@
                 <i class="fa-solid fa-handshake w-5 text-center"></i>
                 <span>Equipos Entregados</span>
             </button>
+            <button onclick="navigate('ventas')" id="nav-ventas" class="nav-link flex items-center gap-3 px-6 py-3 text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-colors text-left w-full">
+                <i class="fa-solid fa-tags w-5 text-center"></i><span>Vehículos en venta</span>
+            </button>
             <button onclick="navigate('papelera')" id="nav-papelera" class="nav-link flex items-center gap-3 px-6 py-3 text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-colors text-left w-full">
                 <i class="fa-solid fa-trash-can w-5 text-center"></i>
                 <span>Papelera <span id="trash-count" class="ml-1 text-xs bg-gray-200 text-gray-600 rounded-full px-2 py-0.5 hidden"></span></span>
@@ -473,6 +476,12 @@
             <div id="deliv-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
         </div>
 
+        <div id="view-ventas" class="view-section hidden animate-fade-in">
+            <div class="mb-4 flex items-center justify-between gap-3 flex-wrap"><h1 class="text-2xl font-bold text-gray-800">Vehículos en venta</h1>
+                <button type="button" onclick="formVenta()" class="px-4 py-2 text-sm rounded-md font-medium text-white bg-blue-600 hover:bg-blue-700">Agregar vehículo</button></div>
+            <div id="ventas-list"></div>
+        </div>
+
         <div id="view-papelera" class="view-section hidden animate-fade-in">
             <div class="mb-6 flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -685,11 +694,12 @@
             clientes: 'taller_clientes',
             proveedores: 'taller_proveedores',
             papelera: 'taller_papelera',
-            entregados: 'taller_entregados'
+            entregados: 'taller_entregados',
+            ventas: 'taller_ventas'
         };
 
         // Global State
-        let db = { equipos: [], clientes: [], proveedores: [], papelera: [], entregados: [] };
+        let db = { equipos: [], clientes: [], proveedores: [], papelera: [], entregados: [], ventas: [] };
         
         // Modal State
         let currentEditId = null;
@@ -722,6 +732,7 @@
             db.proveedores = JSON.parse(localStorage.getItem(KEYS.proveedores)) || [];
             db.papelera = JSON.parse(localStorage.getItem(KEYS.papelera)) || [];
             db.entregados = JSON.parse(localStorage.getItem(KEYS.entregados)) || [];
+            db.ventas = JSON.parse(localStorage.getItem(KEYS.ventas)) || [];
         }
 
         function saveData(key, dataArray) {
@@ -735,6 +746,7 @@
             renderProveedores();
             renderPapelera();
             renderEntregados();
+            renderVentas();
             renderResumen();
             updateBackupAlert();
             updateHomeStats();
@@ -1094,6 +1106,7 @@
                     <div class="pt-3 border-t border-gray-100 flex justify-end flex-wrap gap-2 card-actions">
                         
                         <button onclick="entregarEquipo(${eq.id})" class="px-3 py-1.5 text-sm rounded-md font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors flex items-center gap-1"><i class="fa-solid fa-handshake"></i> Entregar</button>
+                        <button onclick="derivarVenta(${eq.id})" class="px-3 py-1.5 text-sm rounded-md font-medium text-amber-700 bg-amber-50 hover:bg-amber-100">A la venta</button>
                         <button onclick="enviarOrden(${eq.id})" class="px-3 py-1.5 text-sm rounded-md font-medium text-green-700 bg-green-50 hover:bg-green-100 transition-colors flex items-center gap-1"><i class="fa-brands fa-whatsapp"></i> Enviar orden</button>
                         <button onclick="openEditModal('equipos', ${eq.id})" class="px-3 py-1.5 text-sm rounded-md font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors flex items-center gap-1">
                             <i class="fa-solid fa-pen-to-square"></i> Editar
@@ -1119,7 +1132,7 @@
         // --- Repuestos escritos como texto: "Pistón 100, Válvula 240, Motor 1500" suma 1840 ---
         // Se toma el último número de cada ítem (separados por coma, ";", "+" o salto de línea). Decimales: 12.50 o 12,50
         function sumPartsText(text) {
-            const clean = String(text || '').replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2');
+            const clean = normNum(text);
             return clean.split(/[,;+\n]+/).reduce((sum, item) => {
                 const nums = item.match(/\d+(?:\.\d+)?/g);
                 return sum + (nums ? parseFloat(nums[nums.length - 1]) : 0);
@@ -1376,7 +1389,8 @@
             let max = Math.max(
                 db.equipos.reduce((m, e) => Math.max(m, num(e)), 0),
                 db.clientes.reduce((m, c) => (c.history || []).reduce((mm, h) => Math.max(mm, num(h)), m), 0),
-                Number(localStorage.getItem(lastKey)) || 0
+                Number(localStorage.getItem(lastKey)) || 0,
+                db.ventas.reduce((m, v) => Math.max(m, num(v.origen)), 0)
             );
             const missing = db.equipos.filter(e => !e.orderNo).sort((a, b) => a.timestamp - b.timestamp);
             missing.forEach(e => { e.orderNo = ++max; });
@@ -1466,7 +1480,7 @@
             const key = normalizeText(cl.name), { live, delivered, gone } = historyOf(cl);
             const saved = id => (cl.history || []).some(h => h.id === id);
             const card = e => `<div class="border border-gray-200 rounded-lg p-3 text-sm">
-                <div class="flex items-center justify-between gap-2"><span class="font-semibold text-gray-800">${escapeHTML(e.type)} <span class="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded font-mono ml-1">${escapeHTML(e.plate)}</span></span><span class="text-xs font-semibold rounded-full border px-2 py-0.5 ${statusConf[e.status] || ''}">${escapeHTML(e.status)}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="font-semibold text-gray-800">${escapeHTML(e.type)} <span class="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded font-mono ml-1">${escapeHTML(e.plate)}</span> ${btnFicha(e.id)}</span><span class="text-xs font-semibold rounded-full border px-2 py-0.5 ${statusConf[e.status] || ''}">${escapeHTML(e.status)}</span></div>
                 <p class="text-gray-600 mt-1">${escapeHTML(e.fault)}</p>
                 ${normalizeText(e.owner) !== key ? `<p class="text-xs text-orange-600 mt-1">Anotado como "${escapeHTML(e.owner)}"</p>` : ''}
                 <div class="flex items-center justify-between gap-2 mt-1"><p class="text-xs text-gray-500">Ingresó el ${fmtFecha(e.timestamp)}${e.deliveredAt ? `. Entregado el ${fmtFecha(e.deliveredAt)}` : ''}. Monto a pagar: ${money(eqBalance(e))}</p>${saved(e.id) ? `<button type="button" onclick="removeFromHistory(${e.id})" class="shrink-0 text-xs text-red-600 hover:underline">Quitar del historial</button>` : ''}</div>
@@ -1632,7 +1646,7 @@
 
         // ================= RESUMEN MENSUAL =================
         const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-        const RESUMEN_NOTA = 'Entregas registradas en "Listado de Equipos"';
+        const RESUMEN_NOTA = 'Ganancia del taller: total de los equipos entregados en el mes menos sus repuestos.';
         let resumenSel = null;
 
         const rsPad = n => String(n).padStart(2, '0');
@@ -1642,18 +1656,20 @@
         function calcResumen(y, m) {
             const from = new Date(y, m, 1).getTime(), to = new Date(y, m + 1, 1).getTime();
             const inMonth = e => { const t = rsTs(e); return t >= from && t < to; };
-            const r = { y, m, last: new Date(y, m + 1, 0).getDate(), total: 0, arreglados: 0, siguen: 0, sinRevisar: 0, esperando: 0, sinArreglar: 0, costos: 0, entregas: 0 };
+            const r = { y, m, last: new Date(y, m + 1, 0).getDate(), total: 0, arreglados: 0, siguen: 0, sinRevisar: 0, esperando: 0, sinArreglar: 0, costos: 0, facturado: 0, repuestos: 0, ganancia: 0, porCobrar: 0, ventas: 0 };
             [[db.equipos, false], [db.entregados, true]].forEach(([list, entregado]) => list.filter(inMonth).forEach(e => {
                 r.total++;
-                r.costos += eqTotal(e);
-                r.entregas += Number(e.cost) || 0;
-                if (e.status === 'Arreglado') r.arreglados++;
+                                if (e.status === 'Arreglado') r.arreglados++;
                 else if (entregado) r.sinArreglar++;
                 else if (e.status === 'Esperando repuestos') { r.siguen++; r.esperando++; }
                 else { r.siguen++; r.sinRevisar++; }
             }));
-            r.costos = Math.round(r.costos * 100) / 100;
-            r.entregas = Math.round(r.entregas * 100) / 100;
+            const enMes = t => t >= from && t < to;
+            db.entregados.filter(e => enMes(e.deliveredAt)).forEach(e => {
+                r.facturado += eqTotal(e); r.repuestos += Number(e.partsCost) || 0; r.porCobrar += Math.max(0, eqBalance(e));
+            });
+            r.ganancia = r.facturado - r.repuestos;
+            db.ventas.filter(v => enMes(v.soldAt)).forEach(v => r.ventas += (Number(v.precio) || 0) - (Number(v.costo) || 0));
             return r;
         }
 
@@ -1662,8 +1678,11 @@
                 ['Equipos que entraron al local', String(r.total)],
                 ['Equipos arreglados', String(r.arreglados)],
                 ['Equipos que siguen en taller', String(r.siguen)],
-                ['Costos totales de reparaciones', money(r.costos)],
-                ['Ganancias (entregas)', money(r.entregas)]
+                ['Facturado en equipos entregados', money(r.facturado)],
+                ['Repuestos de esos trabajos', money(r.repuestos)],
+                ['Ganancia del taller', money(r.ganancia)],
+                ['Saldo pendiente de cobro', money(r.porCobrar)],
+                ['Ganancia por ventas de vehículos', money(r.ventas)]
             ];
         }
 
@@ -1684,19 +1703,16 @@
             if (selY.options.length !== y1 - y0 + 1) selY.innerHTML = Array.from({ length: y1 - y0 + 1 }, (_, i) => y1 - i).map(y => `<option value="${y}">${y}</option>`).join('');
             selM.value = String(r.m);
             selY.value = String(r.y);
-            document.getElementById('resumen-rango').textContent = `Equipos ingresados del 01/${rsPad(r.m + 1)}/${r.y} al ${rsPad(r.last)}/${rsPad(r.m + 1)}/${r.y}`;
+            document.getElementById('resumen-rango').textContent = `Del 01/${rsPad(r.m + 1)}/${r.y} al ${rsPad(r.last)}/${rsPad(r.m + 1)}/${r.y}`;
             const card = (icon, color, label, value, extra = '') => `<div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
                 <div class="flex items-center gap-3 mb-2"><span class="w-10 h-10 rounded-full flex items-center justify-center ${color}"><i class="fa-solid ${icon}"></i></span><span class="text-sm font-medium text-gray-500">${label}</span></div>
                 <p class="text-3xl font-bold text-gray-800">${value}</p>${extra}</div>`;
             const L = resumenLineas(r);
             const siguenExtra = `<p class="text-xs text-gray-500 mt-1">${r.sinRevisar} sin revisar, ${r.esperando} esperando repuestos${r.sinArreglar ? `. ${r.sinArreglar} entregado${r.sinArreglar === 1 ? '' : 's'} sin arreglar` : ''}</p>`;
-            const nota = `<p class="text-xs text-gray-500 mt-2">Entregas registradas en "<a href="#" onclick="navigate('equipos'); return false;" class="text-blue-600 underline hover:text-blue-800">Listado de Equipos</a>"</p>`;
-            box.innerHTML =
-                card('fa-arrow-right-to-bracket', 'bg-blue-100 text-blue-600', L[0][0], L[0][1]) +
-                card('fa-circle-check', 'bg-emerald-100 text-emerald-600', L[1][0], L[1][1]) +
-                card('fa-screwdriver-wrench', 'bg-amber-100 text-amber-600', L[2][0], L[2][1], siguenExtra) +
-                card('fa-file-invoice-dollar', 'bg-red-100 text-red-600', L[3][0], L[3][1]) +
-                card('fa-hand-holding-dollar', 'bg-green-100 text-green-600', L[4][0], L[4][1], nota);
+            const mal = montosMal();
+            box.innerHTML = L.map(([lab, val], i) => card(['fa-arrow-right-to-bracket','fa-circle-check','fa-screwdriver-wrench','fa-file-invoice-dollar','fa-gears','fa-hand-holding-dollar','fa-clock','fa-tags'][i], 'bg-blue-100 text-blue-600', lab, val, i === 2 ? siguenExtra : '')).join('') +
+                `<p class="text-xs text-gray-500 col-span-full">${RESUMEN_NOTA}</p>` +
+                (mal.length ? `<div class="col-span-full border border-amber-300 rounded-xl p-4 text-sm text-gray-800"><p class="font-semibold mb-2">${mal.length} registro(s) con sumas que no coinciden con lo escrito</p>${mal.map(({ e, n }) => `<p>Orden ${e.orderNo}, ${escapeHTML(e.owner)}: total ${money(eqTotal(e))} → ${money(n.total)}; entregas ${money(Number(e.cost || 0))} → ${money(n.cost ?? Number(e.cost || 0))}</p>`).join('')}<button type="button" onclick="corregirMontos()" class="mt-2 px-3 py-1.5 rounded-md text-white bg-amber-600">Corregir sumas</button></div>` : '');
         }
 
         window.resumenMover = function(d) {
@@ -1735,7 +1751,7 @@
 
         window.descargarResumenImagen = function() {
             const r = resumenActual(), L = resumenLineas(r);
-            const W = 900, H = 640, K = 2, F = 'Segoe UI, Arial, sans-serif';
+            const W = 900, H = 846, K = 2, F = 'Segoe UI, Arial, sans-serif';
             const c = document.createElement('canvas');
             c.width = W * K; c.height = H * K;
             const x = c.getContext('2d');
@@ -1792,7 +1808,7 @@
             const equipo = [e.type, e.plate].filter(x => x && String(x).trim() && String(x).trim() !== '-').join(' - ') || '-';
             const sep = '==========';
             return [`LM TALLER MECANICO`, sep, `Orden Nº ${e.orderNo}`, sep, `Dueño: ${v(e.owner)}`, `Equipo y Matrícula: ${equipo}`, sep,
-                `Falla: ${v(e.fault)}`, `Repuesto: ${v(e.part)}`, `Descripción: ${v(e.desc)}`, sep, `Transferencia: CA 110134465-00001 A nombre de Luis Mendez`, `Costo Total: ${money(eqTotal(e))}`].join('\n');
+                `Falla: ${v(e.fault)}`, `Repuesto: ${v(e.part)}`, `Descripción: ${v(e.desc)}`, sep, `Transferencia: CA 110134465-00001 A nombre de Luis Mendez`, `Costo Total: ${money(eqTotal(e))}`, `Entregas: ${money(Number(e.cost || 0))}`, `Saldo: ${money(eqBalance(e))}`].join('\n');
         }
         window.whatsappEquipo = function(id) {
             const e = db.equipos.find(x => x.id === id);
@@ -1808,12 +1824,14 @@
             const has = v => v && String(v).trim() && String(v).trim() !== '-';
             const cut = (v, n) => { v = String(v); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
             const rows = [['Fecha', new Date(eq.timestamp).toLocaleDateString('es-UY')], ['Dueño', eq.owner], ['Teléfono', eq.phone], ['Equipo', eq.type], ['Matrícula', eq.plate], ['Falla', eq.fault], ['Repuesto', eq.part], ['Estado', eq.status]].filter(r => has(r[1]));
-            const tot = [['Costo', money(eqTotal(eq))]];
+            const saldo = eqBalance(eq);
+            const tot = [['Costo total', money(eqTotal(eq))], ['Entregas', money(Number(eq.cost || 0))], [saldo < 0 ? 'Saldo a favor' : 'Saldo a pagar', money(Math.abs(saldo))]];
             const W = 900, K = 2, F = 'Segoe UI, Arial, sans-serif';
             const mx = document.createElement('canvas').getContext('2d'); mx.font = `22px ${F}`;
             const wrap = (t, w) => { const out = []; String(t).split(/\n/).forEach(par => { let ln = ''; par.split(/\s+/).forEach(wd => { const t2 = ln ? ln + ' ' + wd : wd; if (mx.measureText(t2).width > w && ln) { out.push(ln); ln = wd; } else ln = t2; }); out.push(ln); }); return out; };
-            const descL = has(eq.desc) ? wrap(eq.desc, W - 120).slice(0, 10) : [];
-            const H = 200 + rows.length * 56 + (descL.length ? 54 + descL.length * 34 : 0) + 40 + tot.length * 60 + 80;
+            const secs = [['Descripción', has(eq.desc) ? [eq.desc] : []], ['Reparaciones realizadas', nombres(eq.laborText)], ['Repuestos utilizados', nombres(eq.partsText)]]
+                .filter(q => q[1].length).map(([t, l]) => [t, l.flatMap(v => wrap((t === 'Descripción' ? '' : '• ') + v, W - 120)).slice(0, 20)]);
+            const H = 240 + rows.length * 56 + secs.reduce((n, q) => n + 54 + q[1].length * 34, 0) + tot.length * 60 + 80;
             const c = document.createElement('canvas'); c.width = W * K; c.height = H * K;
             const x = c.getContext('2d'); x.scale(K, K);
             x.fillStyle = '#eff6ff'; x.fillRect(0, 0, W, H);
@@ -1824,7 +1842,7 @@
             x.font = `20px ${F}`; x.fillText(`Orden de servicio N° ${eq.orderNo}`, 60, 120);
             let y = 200;
             rows.forEach(([l, v]) => { x.textAlign = 'left'; x.fillStyle = '#6b7280'; x.font = `22px ${F}`; x.fillText(l, 60, y); x.textAlign = 'right'; x.fillStyle = '#111827'; x.font = `bold 24px ${F}`; x.fillText(cut(v, 34), W - 60, y); y += 56; });
-            if (descL.length) { x.textAlign = 'left'; x.fillStyle = '#6b7280'; x.font = `22px ${F}`; x.fillText('Descripción', 60, y); y += 38; x.fillStyle = '#111827'; descL.forEach(l => { x.fillText(l, 60, y); y += 34; }); y += 16; }
+            secs.forEach(([t, ls]) => { x.textAlign = 'left'; x.fillStyle = '#6b7280'; x.font = `22px ${F}`; x.fillText(t, 60, y); y += 38; x.fillStyle = '#111827'; ls.forEach(l => { x.fillText(l, 60, y); y += 34; }); y += 16; });
             x.strokeStyle = '#e5e7eb'; x.lineWidth = 1; x.beginPath(); x.moveTo(60, y - 24); x.lineTo(W - 60, y - 24); x.stroke(); y += 16;
             tot.forEach(([l, v]) => { x.textAlign = 'left'; x.fillStyle = '#4b5563'; x.font = `22px ${F}`; x.fillText(l, 60, y); x.textAlign = 'right'; x.fillStyle = '#2563eb'; x.font = `bold 30px ${F}`; x.fillText(v, W - 60, y); y += 60; });
             x.textAlign = 'left'; x.fillStyle = '#9ca3af'; x.font = `14px ${F}`; x.fillText(`Generado el ${new Date().toLocaleDateString('es-UY')}`, 60, H - 50);
@@ -1853,7 +1871,15 @@
             const eq = db.equipos.find(e => e.id === id);
             if (!eq) return;
             const saldo = eqBalance(eq);
-            if (saldo > 0 && !confirm(`Este equipo todavía tiene un saldo de ${money(saldo)}. ¿Entregarlo igual?`)) return;
+            if (saldo > 0) {
+                if (!confirm(`Saldo pendiente: ${money(saldo)}. ¿Entregar el equipo?`)) return;
+                if (confirm(`¿El cliente pagó ahora los ${money(saldo)}?\nAceptar: queda cobrado. Cancelar: queda como deuda.`)) {
+                    const previo = /\d/.test(eq.costText || '') ? eq.costText : (Number(eq.cost) ? `Entregas ${eq.cost}` : '');
+                    eq.costText = [previo, `Saldo ${saldo}`].filter(Boolean).join(', ');
+                    eq.cost = Math.round((Number(eq.cost || 0) + saldo) * 100) / 100;
+                    eq.payment = 0; eq.total = eq.total ?? Number(eq.cost);
+                }
+            }
             db.entregados = db.entregados.filter(t => t.id !== id).concat({ ...eq, deliveredAt: Date.now() });
             db.equipos = db.equipos.filter(e => e.id !== id);
             saveData(KEYS.entregados, db.entregados);
@@ -1896,7 +1922,7 @@
                 const saldo = eqBalance(t);
                 return `<div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 text-sm space-y-2">
                     <div class="flex items-center justify-between gap-2"><span class="font-semibold text-gray-800">${escapeHTML(t.type)}</span><span class="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded font-mono">${escapeHTML(t.plate)}</span></div>
-                    <p class="text-gray-600">Dueño: ${escapeHTML(t.owner)}</p>
+                    <p class="text-gray-600 flex items-center justify-between gap-2">Dueño: ${escapeHTML(t.owner)} ${btnFicha(t.id)}</p>
                     <p class="text-gray-500">${escapeHTML(t.fault)}</p>
                     <p class="text-xs text-gray-400">Ingresó el ${fmtFecha(t.timestamp)}. Entregado el ${fmtFecha(t.deliveredAt)}.</p>
                     <p class="flex items-center justify-between"><span class="text-gray-500 font-medium">Monto a pagar:</span><span class="font-bold ${saldo > 0 ? 'text-amber-600' : saldo < 0 ? 'text-red-600' : 'text-emerald-700'}">${money(saldo)}</span></p>
@@ -1907,6 +1933,109 @@
                 </div>`;
             }).join('') + (items.length > 100 ? '<p class="text-xs text-gray-400 col-span-full">Mostrando los 100 más recientes. Usa el buscador para ver el resto.</p>' : '')
               : '<p class="text-gray-400 text-sm col-span-full">No hay equipos entregados para mostrar.</p>';
+        }
+
+        // ================= SUMAS, FICHA Y VENTAS =================
+        // 1.500 = mil quinientos; 12,50 = decimales; las fechas (12/5) no suman
+        function normNum(t) {
+            return String(t || '').replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, '')
+                .replace(/(?<![\d.])\d{1,3}(\.\d{3})+(?!\d)/g, m => m.replace(/\./g, ''))
+                .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2');
+        }
+        function nombres(t) {
+            return normNum(t).split(/[,;+\n]+/).map(x => x.replace(/[\s:$=-]*\d+(\.\d+)?\s*$/, '').trim()).filter(x => /\p{L}/u.test(x));
+        }
+        function montosMal() {
+            const suma = t => Math.round(sumPartsText(t) * 100) / 100, hay = t => /\d/.test(t || '');
+            return ['equipos', 'entregados'].flatMap(k => db[k]).map(e => {
+                const n = {};
+                if (hay(e.costText)) n.cost = suma(e.costText);
+                const p = hay(e.partsText) ? suma(e.partsText) : Number(e.partsCost || 0);
+                const l = hay(e.laborText) ? suma(e.laborText) : Number(e.labor || 0);
+                if (p + l > 0) Object.assign(n, { partsCost: p, labor: l, total: computePayment(p, l, Number(e.pct) || 0) });
+                if (!Object.entries(n).some(([f, v]) => Math.abs(v - Number(e[f] || 0)) > 0.01)) return null;
+                n.total = n.total ?? eqTotal(e);
+                n.payment = Math.round((n.total - (n.cost ?? Number(e.cost || 0))) * 100) / 100;
+                return { e, n };
+            }).filter(Boolean);
+        }
+        window.corregirMontos = function() {
+            if (!confirm('¿Actualizar esos registros con las sumas nuevas?')) return;
+            montosMal().forEach(({ e, n }) => Object.assign(e, n));
+            saveData(KEYS.equipos, db.equipos); saveData(KEYS.entregados, db.entregados);
+            updateAllViews();
+        };
+
+        function popup(titulo, html) {
+            cerrarPopup();
+            document.body.insertAdjacentHTML('beforeend', `<div id="popup" class="fixed inset-0 bg-black/60 flex items-center justify-center p-4" style="z-index:90"><div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-y-auto p-5" style="max-height:90vh"><div class="flex items-center justify-between gap-2 mb-3"><h3 class="text-lg font-bold text-gray-800">${titulo}</h3><button type="button" onclick="cerrarPopup()" class="px-3 py-1 text-sm rounded-md bg-gray-100 text-gray-700">Cerrar</button></div>${html}</div></div>`);
+        }
+        window.cerrarPopup = () => document.getElementById('popup')?.remove();
+        const btnFicha = id => `<button type="button" onclick="verFicha(${id})" class="ml-1 px-3 py-1 text-xs rounded-md font-medium text-blue-700 bg-blue-50 hover:bg-blue-100">Ficha</button>`;
+
+        window.verFicha = function(id) {
+            const e = [...db.entregados, ...db.equipos, ...db.ventas.map(v => v.origen).filter(Boolean), ...db.papelera, ...db.clientes.flatMap(c => c.history || [])].find(x => x.id === id);
+            if (!e) return;
+            const filas = [['Orden N°', e.orderNo], ['Dueño', e.owner], ['Teléfono', e.phone], ['Equipo', e.type], ['Matrícula', e.plate], ['Kilometraje', e.km], ['Próximo service', e.kmService], ['Estado', e.status],
+                ['Ingreso', fmtFecha(e.timestamp)], ['Entrega', e.deliveredAt && fmtFecha(e.deliveredAt)], ['Falla', e.fault], ['Repuesto', e.part], ['Descripción', e.desc],
+                ['Detalle de repuestos', e.partsText], ['Total repuestos', money(Number(e.partsCost || 0))], ['Detalle de mano de obra', e.laborText], ['Total mano de obra', money(Number(e.labor || 0))], ['Porcentaje', e.pct != null ? e.pct + '%' : ''],
+                ['Costo total', money(eqTotal(e))], ['Detalle de entregas', e.costText], ['Total entregado', money(Number(e.cost || 0))], ['Saldo', money(eqBalance(e))]];
+            popup('Ficha del vehículo', filas.map(([l, v]) => `<div class="flex justify-between gap-4 border-b border-gray-100 py-1.5 text-sm"><span class="text-gray-500">${l}</span><span class="text-gray-800 text-right" style="white-space:pre-line">${escapeHTML(String(v || '-'))}</span></div>`).join(''));
+        };
+
+        const guardarVentas = () => { saveData(KEYS.ventas, db.ventas); updateAllViews(); };
+        const CAMPOS_VENTA = [['type', 'Vehículo'], ['plate', 'Matrícula'], ['year', 'Año'], ['km', 'Kilometraje'], ['owner', 'Dueño (si es de un cliente)'], ['phone', 'Teléfono'], ['precio', 'Precio de venta ($)'], ['costo', 'Tu costo o lo que recibe el dueño ($)'], ['notes', 'Notas']];
+        window.formVenta = function(id) {
+            const v = db.ventas.find(x => x.id === id) || {};
+            popup(id ? 'Editar vehículo' : 'Agregar vehículo', `<form onsubmit="guardarVenta(event, ${id || 0})" class="space-y-2">${CAMPOS_VENTA.map(([k, l]) => `<label class="block text-xs font-medium text-gray-700">${l}<input name="${k}" value="${escapeHTML(String(v[k] ?? '')).replace(/"/g, '&quot;')}" ${k === 'type' ? 'required' : ''} class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"></label>`).join('')}<button class="w-full py-2 rounded-md text-white bg-blue-600 font-medium">Guardar</button></form>`);
+        };
+        window.guardarVenta = function(ev, id) {
+            ev.preventDefault();
+            const d = Object.fromEntries(new FormData(ev.target));
+            d.precio = sumPartsText(d.precio); d.costo = sumPartsText(d.costo);
+            const v = db.ventas.find(x => x.id === id);
+            if (v) Object.assign(v, d); else db.ventas.push({ id: Date.now(), ...d });
+            cerrarPopup(); guardarVentas();
+        };
+        window.derivarVenta = function(id) {
+            const e = db.equipos.find(x => x.id === id);
+            if (!e || !confirm(`¿Pasar "${e.type}" de ${e.owner} a Vehículos en venta?`)) return;
+            const vid = Date.now();
+            db.ventas.push({ id: vid, type: e.type, plate: e.plate, km: e.km || '', owner: e.owner, phone: e.phone, precio: 0, costo: 0, notes: '', origen: e });
+            db.equipos = db.equipos.filter(x => x.id !== id);
+            saveData(KEYS.equipos, db.equipos); guardarVentas();
+            formVenta(vid);
+        };
+        window.venderVehiculo = function(id) {
+            const v = db.ventas.find(x => x.id === id);
+            const r = v && prompt('¿En cuánto se vendió? ($)', v.precio || '');
+            if (!r || !sumPartsText(r)) return;
+            v.precio = sumPartsText(r); v.soldAt = Date.now(); guardarVentas();
+        };
+        window.devolverVenta = function(id) {
+            const v = db.ventas.find(x => x.id === id);
+            if (!v?.origen || !confirm('¿Devolver al listado de equipos?')) return;
+            db.equipos.push(v.origen); db.ventas = db.ventas.filter(x => x.id !== id);
+            saveData(KEYS.equipos, db.equipos); guardarVentas();
+        };
+        window.borrarVenta = function(id) {
+            if (!confirm('¿Eliminar este vehículo para siempre?')) return;
+            db.ventas = db.ventas.filter(x => x.id !== id); guardarVentas();
+        };
+        function renderVentas() {
+            const box = document.getElementById('ventas-list');
+            if (!box) return;
+            const b = (fn, id, txt) => `<button type="button" onclick="${fn}(${id})" class="px-3 py-1.5 text-sm rounded-md text-blue-700 bg-blue-50 hover:bg-blue-100">${txt}</button>`;
+            const card = v => `<div class="bg-white rounded-xl border border-gray-200 p-4 text-sm space-y-1">
+                <p class="font-semibold text-gray-800">${escapeHTML(v.type)} ${escapeHTML(v.year || '')} <span class="font-mono text-xs text-gray-500">${escapeHTML(v.plate || '')}</span></p>
+                <p class="text-gray-500">${v.owner && v.owner !== '-' ? `De ${escapeHTML(v.owner)}, ${escapeHTML(v.phone || '')}` : 'Propio del taller'}</p>
+                <p class="text-gray-500">${escapeHTML(v.km || '-')} km. ${escapeHTML(v.notes || '')}</p>
+                <p class="text-lg font-bold text-gray-800">${money(Number(v.precio || 0))}</p>
+                ${v.origen && eqBalance(v.origen) > 0 ? `<p class="text-xs text-amber-600">Saldo de taller pendiente: ${money(eqBalance(v.origen))}</p>` : ''}
+                ${v.soldAt ? `<p class="text-xs text-emerald-600">Vendido el ${fmtFecha(v.soldAt)}</p>` : ''}
+                <div class="flex flex-wrap gap-2 pt-2">${v.origen ? btnFicha(v.origen.id) : ''}${b('formVenta', v.id, 'Editar')}${v.soldAt ? '' : b('venderVehiculo', v.id, 'Marcar vendido') + (v.origen ? b('devolverVenta', v.id, 'Devolver al listado') : '')}${b('borrarVenta', v.id, 'Eliminar')}</div></div>`;
+            const grupo = (t, l) => `<h2 class="font-semibold text-gray-700 my-3">${t} (${l.length})</h2><div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${l.map(card).join('')}</div>`;
+            box.innerHTML = grupo('Disponibles', db.ventas.filter(v => !v.soldAt)) + grupo('Vendidos', db.ventas.filter(v => v.soldAt));
         }
 
         // ================= PAPELERA =================
@@ -2005,6 +2134,7 @@
             try {
                 const payload = {
                     metadata: {
+                        ventas: db.ventas,
                         app: "Gestión de Taller Pro",
                         version: "2.1",
                         exportDate: new Date().toISOString()
@@ -2058,6 +2188,7 @@
                         if(parsed.data.clientes) localStorage.setItem(KEYS.clientes, JSON.stringify(parsed.data.clientes));
                         if(parsed.data.proveedores) localStorage.setItem(KEYS.proveedores, JSON.stringify(parsed.data.proveedores));
                         if(parsed.data.papelera) localStorage.setItem(KEYS.papelera, JSON.stringify(parsed.data.papelera));
+                        if(parsed.data.ventas) localStorage.setItem(KEYS.ventas, JSON.stringify(parsed.data.ventas));
                         if(parsed.data.entregados) localStorage.setItem(KEYS.entregados, JSON.stringify(parsed.data.entregados));
                         
                         loadAllData();
@@ -2249,7 +2380,7 @@ function listen() {
             if (!snap.metadata.fromCache) ready[type] = true;
             updateAllViews();
             maybeMigrate();
-        }, err => { console.error(err); showToast('Sin permisos o sin conexión con la nube', 'error'); }));
+        }, err => { console.error(err); if (type === 'ventas') { db.ventas = localBackup.ventas; ready.ventas = true; updateAllViews(); maybeMigrate(); } showToast('Sin permisos o sin conexión con la nube', 'error'); }));
     });
 }
 
